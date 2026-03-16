@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TCP Congestion Control Simulation</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+  :root {
+    --bg:       #0a0e1a;
+    --panel:    #0f1629;
+    --border:   #1e2d50;
+    --accent:   #00d4ff;
+    --green:    #00ff9d;
+    --orange:   #ff8c00;
+    --red:      #ff3860;
+    --yellow:   #ffd700;
+    --text:     #c8d8f0;
+    --muted:    #4a6080;
+    --font-mono:'Share Tech Mono', monospace;
+    --font-main:'Rajdhani', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-main);
+    font-size: 15px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content:'';
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events:none; z-index:0;
+  }
+
+  .wrap { position:relative; z-index:1; max-width:1100px; margin:0 auto; padding:20px; }
+
+  header {
+    text-align:center;
+    padding: 24px 0 18px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 20px;
+  }
+  header h1 {
+    font-family: var(--font-main);
+    font-size: 28px; font-weight:700;
+    letter-spacing: 3px; text-transform:uppercase;
+    color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,212,255,0.4);
+  }
+  header p { color: var(--muted); font-size:13px; letter-spacing:2px; margin-top:4px; font-family:var(--font-mono); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .stat::before {
+    content:'';
+    position:absolute; top:0; left:0; right:0; height:2px;
+  }
+  .stat.s-blue::before  { background: var(--accent); }
+  .stat.s-green::before { background: var(--green); }
+  .stat.s-orange::before{ background: var(--orange); }
+  .stat.s-red::before   { background: var(--red); }
+
+  .stat-label { font-size:11px; color:var(--muted); letter-spacing:1.5px; text-transform:uppercase; font-family:var(--font-mono); }
+  .stat-value { font-size:28px; font-weight:700; font-family:var(--font-mono); margin-top:4px; }
+  .stat.s-blue  .stat-value { color: var(--accent); }
+  .stat.s-green .stat-value { color: var(--green); }
+  .stat.s-orange .stat-value{ color: var(--orange); }
+  .stat.s-red   .stat-value { color: var(--red); }
+  .stat-sub { font-size:11px; color: var(--muted); margin-top:2px; font-family:var(--font-mono); }
+
+  .phase-badge {
+    display:inline-block;
+    padding: 4px 14px;
+    border-radius: 20px;
+    font-size:12px; font-weight:600;
+    letter-spacing:1px; text-transform:uppercase;
+    font-family:var(--font-mono);
+    margin-top:6px;
+  }
+  .phase-ss  { background:rgba(0,212,255,0.15); color:var(--accent);  border:1px solid rgba(0,212,255,0.3); }
+  .phase-ca  { background:rgba(0,255,157,0.15); color:var(--green);   border:1px solid rgba(0,255,157,0.3); }
+  .phase-fr  { background:rgba(255,140,0,0.15); color:var(--orange);  border:1px solid rgba(255,140,0,0.3); }
+  .phase-to  { background:rgba(255,56,96,0.15);  color:var(--red);    border:1px solid rgba(255,56,96,0.3); }
+
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .panel-title {
+    font-size:11px; letter-spacing:2px; text-transform:uppercase;
+    color: var(--muted); font-family:var(--font-mono);
+    margin-bottom: 12px;
+    display:flex; align-items:center; gap:8px;
+  }
+  .panel-title::before {
+    content:''; display:inline-block;
+    width:6px; height:6px; border-radius:50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+  }
+
+  .chart-wrap { position:relative; height:280px; }
+
+  .controls { display:flex; flex-direction:column; gap:10px; }
+
+  .btn {
+    padding: 10px 14px;
+    border-radius: 6px;
+    border: 1px solid;
+    font-family: var(--font-main);
+    font-size: 14px; font-weight:600;
+    letter-spacing:1px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-transform: uppercase;
+    width:100%;
+  }
+  .btn:hover { transform:translateY(-1px); }
+  .btn:active { transform:scale(0.97); }
+
+  .btn-step   { background:rgba(0,212,255,0.1);  border-color:var(--accent);  color:var(--accent); }
+  .btn-step:hover { background:rgba(0,212,255,0.2); }
+  .btn-dup    { background:rgba(255,140,0,0.1);  border-color:var(--orange); color:var(--orange); }
+  .btn-dup:hover  { background:rgba(255,140,0,0.2); }
+  .btn-timeout{ background:rgba(255,56,96,0.1);  border-color:var(--red);    color:var(--red); }
+  .btn-timeout:hover { background:rgba(255,56,96,0.2); }
+  .btn-auto   { background:rgba(0,255,157,0.1);  border-color:var(--green);  color:var(--green); }
+  .btn-auto:hover { background:rgba(0,255,157,0.2); }
+  .btn-reset  { background:rgba(74,96,128,0.2);  border-color:var(--muted);  color:var(--muted); }
+  .btn-reset:hover { background:rgba(74,96,128,0.35); }
+
+  .divider { border:none; border-top:1px solid var(--border); margin:4px 0; }
+
+  .slider-row { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); font-family:var(--font-mono); }
+  input[type=range] { flex:1; accent-color: var(--accent); height:4px; cursor:pointer; }
+
+  .tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .tab {
+    padding:6px 14px; border-radius:5px;
+    border:1px solid var(--border);
+    background:transparent; color:var(--muted);
+    font-family:var(--font-mono); font-size:11px;
+    letter-spacing:1px; text-transform:uppercase;
+    cursor:pointer; transition:all 0.15s;
+  }
+  .tab.active {
+    background:rgba(0,212,255,0.15);
+    border-color: var(--accent); color: var(--accent);
+  }
+
+  .compare-table { width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:12px; }
+  .compare-table th {
+    padding:8px 10px; text-align:left;
+    background:rgba(0,212,255,0.08);
+    color:var(--accent); letter-spacing:1px;
+    border-bottom:1px solid var(--border);
+  }
+  .compare-table td { padding:7px 10px; border-bottom:1px solid rgba(30,45,80,0.8); }
+  .compare-table tr:last-child td { border-bottom:none; }
+  .compare-table tr:hover td { background:rgba(0,212,255,0.04); }
+  .tag-reno  { color:var(--green); }
+  .tag-tahoe { color:var(--orange); }
+  .tag-both  { color:var(--red); }
+
+  .log {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    height: 130px;
+    overflow-y: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .log::-webkit-scrollbar { width:4px; }
+  .log::-webkit-scrollbar-track { background:transparent; }
+  .log::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+  .log-entry { display:flex; gap:8px; }
+  .log-rtt   { color:var(--muted); min-width:50px; }
+  .log-msg.info    { color:var(--text); }
+  .log-msg.success { color:var(--green); }
+  .log-msg.warn    { color:var(--orange); }
+  .log-msg.danger  { color:var(--red); }
+
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .phase-info { display:flex; flex-direction:column; gap:8px; }
+  .phase-card {
+    border-radius:6px; padding:10px 12px;
+    border-left:3px solid;
+    background:rgba(255,255,255,0.02);
+    font-size:13px; line-height:1.5;
+  }
+  .phase-card.ss  { border-color:var(--accent); }
+  .phase-card.ca  { border-color:var(--green); }
+  .phase-card.fr  { border-color:var(--orange); }
+  .phase-card.to  { border-color:var(--red); }
+  .phase-card .ph-title { font-weight:700; font-size:13px; margin-bottom:3px; font-family:var(--font-mono); }
+  .phase-card.ss .ph-title { color:var(--accent); }
+  .phase-card.ca .ph-title { color:var(--green); }
+  .phase-card.fr .ph-title { color:var(--orange); }
+  .phase-card.to .ph-title { color:var(--red); }
+  .phase-card p { color:var(--muted); font-size:12px; }
+
+  .phase-card.ss.active-phase  { background:rgba(0,212,255,0.08); }
+  .phase-card.ca.active-phase  { background:rgba(0,255,157,0.08); }
+  .phase-card.fr.active-phase  { background:rgba(255,140,0,0.08); }
+  .phase-card.to.active-phase  { background:rgba(255,56,96,0.08); }
+
+  .packet-strip {
+    height:36px; background:var(--bg);
+    border:1px solid var(--border); border-radius:6px;
+    position:relative; overflow:hidden;
+    margin-bottom:10px;
+  }
+  .packet {
+    position:absolute; top:50%; transform:translateY(-50%);
+    width:10px; height:10px; border-radius:2px;
+    animation: fly 1.2s linear forwards;
+  }
+  @keyframes fly {
+    from { left:-14px; opacity:1; }
+    to   { left:105%;  opacity:0.3; }
+  }
+
+  @media(max-width:768px){
+    .stats { grid-template-columns:1fr 1fr; }
+    .main-grid { grid-template-columns:1fr; }
+    .bottom-grid { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>TCP Congestion Control</h1>
+    <p>Interactive Simulation — Computer Networks (N-PCCCM603T)</p>
+  </header>
+
+  <div class="stats">
+    <div class="stat s-blue">
+      <div class="stat-label">cwnd</div>
+      <div class="stat-value" id="s-cwnd">1</div>
+      <div class="stat-sub">MSS units</div>
+    </div>
+    <div class="stat s-orange">
+      <div class="stat-label">ssthresh</div>
+      <div class="stat-value" id="s-thresh">32</div>
+      <div class="stat-sub">MSS units</div>
+    </div>
+    <div class="stat s-green">
+      <div class="stat-label">RTT</div>
+      <div class="stat-value" id="s-rtt">0</div>
+      <div class="stat-sub">round trips</div>
+    </div>
+    <div class="stat s-red">
+      <div class="stat-label">Phase</div>
+      <div class="stat-value" style="font-size:16px;padding-top:6px;" id="s-phase">—</div>
+      <div id="s-badge"></div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="panel">
+      <div class="panel-title">cwnd vs RTT — congestion window growth</div>
+      <div class="packet-strip" id="pkt-strip"></div>
+      <div class="tabs">
+        <button class="tab active" onclick="setTab('both')" id="tab-both">Both</button>
+        <button class="tab" onclick="setTab('reno')" id="tab-reno">TCP Reno</button>
+        <button class="tab" onclick="setTab('tahoe')" id="tab-tahoe">TCP Tahoe</button>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="mainChart"></canvas>
+      </div>
+    </div>
+
+    <div class="panel controls">
+      <div class="panel-title">simulation controls</div>
+      <button class="btn btn-step" onclick="step()">&#9654; Step (1 RTT)</button>
+      <button class="btn btn-dup" onclick="injectDup()">&#9888; Inject 3 Dup ACKs</button>
+      <button class="btn btn-timeout" onclick="injectTimeout()">&#128683; Inject Timeout</button>
+      <hr class="divider"/>
+      <button class="btn btn-auto" id="btn-auto" onclick="toggleAuto()">&#9654;&#9654; Auto Play</button>
+      <div class="slider-row">
+        <span>Speed</span>
+        <input type="range" id="speed-slider" min="200" max="1500" value="800" step="100"/>
+        <span id="speed-label">800ms</span>
+      </div>
+      <hr class="divider"/>
+      <button class="btn btn-reset" onclick="resetSim()">&#8635; Reset</button>
+      <hr class="divider"/>
+      <div class="panel-title" style="margin-bottom:6px;">event log</div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div class="bottom-grid">
+    <div class="panel">
+      <div class="panel-title">phase reference</div>
+      <div class="phase-info">
+        <div class="phase-card ss" id="card-ss">
+          <div class="ph-title">Slow Start</div>
+          <p>cwnd starts at 1 MSS. Doubles every RTT (x2). Continues until cwnd >= ssthresh or loss detected.</p>
+        </div>
+        <div class="phase-card ca" id="card-ca">
+          <div class="ph-title">Congestion Avoidance</div>
+          <p>cwnd grows by +1 MSS per RTT (linear). Probes for bandwidth carefully after reaching ssthresh.</p>
+        </div>
+        <div class="phase-card fr" id="card-fr">
+          <div class="ph-title">Fast Retransmit + Recovery (Reno)</div>
+          <p>3 Dup ACKs: ssthresh = cwnd/2, cwnd = ssthresh. Skips Slow Start. TCP Reno only.</p>
+        </div>
+        <div class="phase-card to" id="card-to">
+          <div class="ph-title">Timeout</div>
+          <p>No ACK in time: ssthresh = cwnd/2, cwnd = 1. Full Slow Start restart. Both Tahoe and Reno.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">TCP Reno vs TCP Tahoe</div>
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th class="tag-reno">TCP Reno</th>
+            <th class="tag-tahoe">TCP Tahoe</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>3 Dup ACKs</td>
+            <td class="tag-reno">cwnd = ssthresh<br><span style="color:var(--muted);font-size:11px">Fast Recovery</span></td>
+            <td class="tag-tahoe">cwnd = 1<br><span style="color:var(--muted);font-size:11px">Slow Start</span></td>
+          </tr>
+          <tr>
+            <td>Timeout</td>
+            <td class="tag-both">cwnd = 1 → Slow Start</td>
+            <td class="tag-both">cwnd = 1 → Slow Start</td>
+          </tr>
+          <tr>
+            <td>ssthresh</td>
+            <td class="tag-reno">cwnd / 2</td>
+            <td class="tag-tahoe">cwnd / 2</td>
+          </tr>
+          <tr>
+            <td>Fast Recovery</td>
+            <td class="tag-reno">&#10003; Yes</td>
+            <td class="tag-tahoe">&#10007; No</td>
+          </tr>
+          <tr>
+            <td>Recovery Speed</td>
+            <td class="tag-reno">Faster</td>
+            <td class="tag-tahoe">Slower</td>
+          </tr>
+          <tr>
+            <td>Throughput</td>
+            <td class="tag-reno">Higher</td>
+            <td class="tag-tahoe">Lower</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div style="margin-top:14px;">
+        <div class="panel-title" style="margin-bottom:8px;">peak cwnd stats</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-family:var(--font-mono);font-size:12px;">
+          <div style="background:rgba(0,255,157,0.06);border:1px solid rgba(0,255,157,0.2);border-radius:5px;padding:8px;">
+            <div style="color:var(--muted);font-size:10px;margin-bottom:3px;">RENO PEAK cwnd</div>
+            <div style="color:var(--green);font-size:18px;font-weight:700;" id="reno-peak">1</div>
+          </div>
+          <div style="background:rgba(255,140,0,0.06);border:1px solid rgba(255,140,0,0.2);border-radius:5px;padding:8px;">
+            <div style="color:var(--muted);font-size:10px;margin-bottom:3px;">TAHOE PEAK cwnd</div>
+            <div style="color:var(--orange);font-size:18px;font-weight:700;" id="tahoe-peak">1</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const MAX_CWND = 64;
+  let autoTimer = null;
+  let activeTab = 'both';
+
+  let reno  = { cwnd:1, ssthresh:32, rtt:0, phase:'ss', lastEvent:'ss' };
+  let tahoe = { cwnd:1, ssthresh:32, rtt:0, phase:'ss', lastEvent:'ss' };
+
+  let history = {
+    rtts:[0], renoCwnd:[1], tahoeCwnd:[1],
+    renoThresh:[32], tahoeThresh:[32], events:[null]
+  };
+
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  const chart = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels:['0'],
+      datasets:[
+        { label:'TCP Reno',  data:[1], borderColor:'#00ff9d',
+          backgroundColor:'rgba(0,255,157,0.08)', borderWidth:2,
+          pointRadius:3, pointBackgroundColor:'#00ff9d', tension:0.1, fill:true },
+        { label:'TCP Tahoe', data:[1], borderColor:'#ff8c00',
+          backgroundColor:'rgba(255,140,0,0.06)', borderWidth:2,
+          pointRadius:3, pointBackgroundColor:'#ff8c00', tension:0.1,
+          fill:true, borderDash:[5,3] },
+        { label:'ssthresh',  data:[32], borderColor:'rgba(255,56,96,0.7)',
+          borderWidth:1.5, borderDash:[4,4], pointRadius:0, fill:false },
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      animation:{ duration:300 },
+      plugins:{
+        legend:{ display:false },
+        tooltip:{
+          backgroundColor:'#0f1629',
+          borderColor:'#1e2d50', borderWidth:1,
+          titleColor:'#c8d8f0', bodyColor:'#4a6080',
+          callbacks:{
+            title: items => 'RTT ' + items[0].label,
+            label: item  => item.dataset.label + ': ' + item.raw + ' MSS'
+          }
+        }
+      },
+      scales:{
+        x:{ ticks:{ color:'#4a6080', font:{family:'Share Tech Mono',size:10}, maxTicksLimit:15 },
+            grid:{ color:'rgba(30,45,80,0.6)' } },
+        y:{ min:0,
+            ticks:{ color:'#4a6080', font:{family:'Share Tech Mono',size:10},
+                    callback: v => v+' MSS' },
+            grid:{ color:'rgba(30,45,80,0.6)' } }
+      }
+    }
+  });
+
+  function getPhase(cwnd, ssthresh){ return cwnd < ssthresh ? 'ss' : 'ca'; }
+
+  function log(msg, type='info'){
+    const el = document.getElementById('log');
+    el.innerHTML += `<div class="log-entry">
+      <span class="log-rtt">RTT ${reno.rtt}</span>
+      <span class="log-msg ${type}">${msg}</span>
+    </div>`;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function spawnPackets(color='#00d4ff', count=3){
+    const strip = document.getElementById('pkt-strip');
+    for(let i=0;i<count;i++){
+      const pk = document.createElement('div');
+      pk.className = 'packet';
+      pk.style.background = color;
+      pk.style.animationDelay = (i*0.18)+'s';
+      pk.style.boxShadow = `0 0 6px ${color}`;
+      strip.appendChild(pk);
+      setTimeout(()=>pk.remove(), 1600);
+    }
+  }
+
+  function highlightPhaseCard(ph){
+    ['ss','ca','fr','to'].forEach(p=>{
+      document.getElementById('card-'+p).classList.remove('active-phase');
+    });
+    const key = ['fr','to','ss','ca'].includes(ph) ? ph : 'ss';
+    document.getElementById('card-'+key).classList.add('active-phase');
+  }
+
+  function updateDisplay(){
+    document.getElementById('s-cwnd').textContent   = Math.round(reno.cwnd);
+    document.getElementById('s-thresh').textContent = Math.round(reno.ssthresh);
+    document.getElementById('s-rtt').textContent    = reno.rtt;
+    const ph = reno.lastEvent || reno.phase;
+    const labels  = { ss:'Slow Start', ca:'Cong. Avoid', fr:'Fast Recovery', to:'Timeout' };
+    const classes = { ss:'phase-ss',   ca:'phase-ca',    fr:'phase-fr',      to:'phase-to' };
+    document.getElementById('s-phase').textContent = labels[ph] || ph;
+    document.getElementById('s-badge').innerHTML =
+      `<span class="phase-badge ${classes[ph]||'phase-ss'}">${labels[ph]||ph}</span>`;
+    highlightPhaseCard(ph);
+    document.getElementById('reno-peak').textContent  = Math.max(...history.renoCwnd);
+    document.getElementById('tahoe-peak').textContent = Math.max(...history.tahoeCwnd);
+  }
+
+  function pushHistory(event=null){
+    history.rtts.push(reno.rtt);
+    history.renoCwnd.push(Math.round(reno.cwnd));
+    history.tahoeCwnd.push(Math.round(tahoe.cwnd));
+    history.renoThresh.push(Math.round(reno.ssthresh));
+    history.tahoeThresh.push(Math.round(tahoe.ssthresh));
+    history.events.push(event);
+    rebuildChart();
+  }
+
+  function rebuildChart(){
+    chart.data.labels = history.rtts.map(String);
+    chart.data.datasets[0].data = history.renoCwnd;
+    chart.data.datasets[1].data = history.tahoeCwnd;
+    chart.data.datasets[2].data = history.renoThresh;
+    chart.data.datasets[0].hidden = (activeTab === 'tahoe');
+    chart.data.datasets[1].hidden = (activeTab === 'reno');
+    chart.data.datasets[2].hidden = (activeTab === 'tahoe');
+    const maxY = Math.max(...history.renoCwnd, ...history.tahoeCwnd, ...history.renoThresh) + 5;
+    chart.options.scales.y.max = maxY;
+    chart.update();
+  }
+
+  function stepReno(){
+    reno.cwnd = reno.cwnd < reno.ssthresh
+      ? Math.min(reno.cwnd * 2, MAX_CWND)
+      : Math.min(reno.cwnd + 1, MAX_CWND);
+    reno.phase = getPhase(reno.cwnd, reno.ssthresh);
+    reno.lastEvent = reno.phase;
+  }
+
+  function stepTahoe(){
+    tahoe.cwnd = tahoe.cwnd < tahoe.ssthresh
+      ? Math.min(tahoe.cwnd * 2, MAX_CWND)
+      : Math.min(tahoe.cwnd + 1, MAX_CWND);
+    tahoe.phase = getPhase(tahoe.cwnd, tahoe.ssthresh);
+  }
+
+  function step(){
+    reno.rtt++; tahoe.rtt++;
+    stepReno(); stepTahoe();
+    pushHistory(); updateDisplay();
+    spawnPackets(reno.cwnd < reno.ssthresh ? '#00d4ff' : '#00ff9d', Math.min(Math.round(reno.cwnd/4)+1,6));
+    log(`cwnd=${Math.round(reno.cwnd)} ssthresh=${Math.round(reno.ssthresh)} [${reno.phase==='ss'?'Slow Start':'Cong. Avoidance'}]`,'info');
+  }
+
+  function injectDup(){
+    reno.rtt++; tahoe.rtt++;
+    const rp = Math.round(reno.cwnd), tp = Math.round(tahoe.cwnd);
+    reno.ssthresh  = Math.max(Math.floor(reno.cwnd/2), 2);
+    reno.cwnd      = reno.ssthresh;
+    reno.phase     = 'fr'; reno.lastEvent = 'fr';
+    tahoe.ssthresh = Math.max(Math.floor(tahoe.cwnd/2), 2);
+    tahoe.cwnd     = 1; tahoe.phase = 'ss';
+    pushHistory('dup'); updateDisplay();
+    spawnPackets('#ff8c00', 3);
+    log(`3 Dup ACKs! Reno: ${rp}->${Math.round(reno.cwnd)} (Fast Recovery) | Tahoe: ${tp}->1 (Slow Start)`,'warn');
+  }
+
+  function injectTimeout(){
+    reno.rtt++; tahoe.rtt++;
+    const rp = Math.round(reno.cwnd), tp = Math.round(tahoe.cwnd);
+    reno.ssthresh  = Math.max(Math.floor(reno.cwnd/2), 2);
+    reno.cwnd      = 1; reno.phase = 'to'; reno.lastEvent = 'to';
+    tahoe.ssthresh = Math.max(Math.floor(tahoe.cwnd/2), 2);
+    tahoe.cwnd     = 1; tahoe.phase = 'to';
+    pushHistory('timeout'); updateDisplay();
+    spawnPackets('#ff3860', 2);
+    log(`TIMEOUT! Reno: ${rp}->1 ssthresh=${Math.round(reno.ssthresh)} | Tahoe: ${tp}->1 ssthresh=${Math.round(tahoe.ssthresh)}`,'danger');
+  }
+
+  function toggleAuto(){
+    const btn = document.getElementById('btn-auto');
+    if(autoTimer){
+      clearInterval(autoTimer); autoTimer = null;
+      btn.textContent = '▶▶ Auto Play';
+      btn.className = 'btn btn-auto';
+    } else {
+      const speed = parseInt(document.getElementById('speed-slider').value);
+      autoTimer = setInterval(()=>{
+        const r = Math.random();
+        if(r < 0.07 && reno.rtt > 3)      injectTimeout();
+        else if(r < 0.15 && reno.rtt > 3) injectDup();
+        else                                step();
+      }, speed);
+      btn.textContent = '⏹ Stop Auto';
+      btn.className = 'btn btn-timeout';
+    }
+  }
+
+  document.getElementById('speed-slider').addEventListener('input', function(){
+    document.getElementById('speed-label').textContent = this.value + 'ms';
+    if(autoTimer){ toggleAuto(); toggleAuto(); }
+  });
+
+  function resetSim(){
+    if(autoTimer){ clearInterval(autoTimer); autoTimer = null;
+      const btn = document.getElementById('btn-auto');
+      btn.textContent='▶▶ Auto Play'; btn.className='btn btn-auto';
+    }
+    reno  = { cwnd:1, ssthresh:32, rtt:0, phase:'ss', lastEvent:'ss' };
+    tahoe = { cwnd:1, ssthresh:32, rtt:0, phase:'ss', lastEvent:'ss' };
+    history = { rtts:[0], renoCwnd:[1], tahoeCwnd:[1], renoThresh:[32], tahoeThresh:[32], events:[null] };
+    document.getElementById('log').innerHTML = '';
+    rebuildChart(); updateDisplay();
+    log('Simulation reset. cwnd=1, ssthresh=32.','success');
+  }
+
+  function setTab(t){
+    activeTab = t;
+    ['both','reno','tahoe'].forEach(id=>{
+      document.getElementById('tab-'+id).classList.toggle('active', id===t);
+    });
+    rebuildChart();
+  }
+
+  updateDisplay();
+  log('Simulation ready. cwnd=1 MSS, ssthresh=32 MSS. Press Step to begin.','success');
+</script>
+</body>
+</html>
